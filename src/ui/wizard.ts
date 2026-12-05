@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { maskApiKey, slugify, uniqueProviderId, validateProvider } from "../config.ts";
 import { normalizeEntryPoint, type DiscoverModelsResult } from "../endpoint.ts";
-import { normalizeProxy } from "../proxy.ts";
+import { maskProxyUrl, normalizeProxy } from "../proxy.ts";
 import {
 	DEFAULT_CONTEXT_WINDOW,
 	DEFAULT_MAX_TOKENS,
@@ -643,7 +643,7 @@ export class MoreApiWizard {
 			add("API key", maskApiKey(this.effectiveApiKey()));
 		}
 		if (stepNumber > 4) {
-			add("Proxy", this.proxy ?? "direct");
+			add("Proxy", maskProxyUrl(this.proxy) ?? "direct");
 		}
 		if (stepNumber > 5 && this.models.length > 0) {
 			add("Models", `${this.selectedModelIds().length}/${this.models.length} selected`);
@@ -660,7 +660,7 @@ export class MoreApiWizard {
 		add("Provider id", provider.id);
 		add("Name", provider.name);
 		add("Base URL", provider.baseUrl);
-		add("Proxy", provider.proxy ?? "direct");
+		add("Proxy", maskProxyUrl(provider.proxy) ?? "direct");
 		add("API key", maskApiKey(provider.apiKey));
 		add("Context window", `${provider.contextWindow.toLocaleString()} tokens`);
 		add("Max output", `${provider.maxTokens.toLocaleString()} tokens`);

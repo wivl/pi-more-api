@@ -24,8 +24,8 @@ test("normalizeEntryPoint adds schemes and strips API suffixes", () => {
 
 test("buildModelsUrls adds the /v1 fallback for unversioned bases", () => {
 	assert.deepEqual(buildModelsUrls("http://localhost:11434"), [
-		"http://localhost:11434/models",
 		"http://localhost:11434/v1/models",
+		"http://localhost:11434/models",
 	]);
 	assert.deepEqual(buildModelsUrls("http://localhost:11434/v1"), [
 		"http://localhost:11434/v1/models",
@@ -39,15 +39,28 @@ test("parseModelIds supports common catalog shapes", () => {
 	assert.deepEqual(parseModelIds({ nope: true }), []);
 });
 
-test("discoverModels falls back to /v1/models", async () => {
+test("discoverModels prefers /v1/models for unversioned bases", async () => {
 	const server = await startFakeOpenAI({ models: ["model-a", "model-b"], modelsPath: "/v1/models" });
 	try {
 		const result = await discoverModels({ entryPoint: server.url, apiKey: "test" });
 		assert.equal(result.baseUrl, `${server.url}/v1`);
 		assert.equal(result.modelsUrl, `${server.url}/v1/models`);
-		assert.equal(result.usedFallback, true);
+		assert.equal(result.usedFallback, false);
 		assert.deepEqual(result.modelIds, ["model-a", "model-b"]);
 		assert.equal(server.requests[0]?.authorization, "Bearer test");
+	} finally {
+		await server.close();
+	}
+});
+
+test("discoverModels falls back to a root /models endpoint", async () => {
+	const server = await startFakeOpenAI({ models: ["root-model"], modelsPath: "/models" });
+	try {
+		const result = await discoverModels({ entryPoint: server.url, apiKey: "test" });
+		assert.equal(result.baseUrl, server.url);
+		assert.equal(result.modelsUrl, `${server.url}/models`);
+		assert.equal(result.usedFallback, true);
+		assert.deepEqual(result.modelIds, ["root-model"]);
 	} finally {
 		await server.close();
 	}

@@ -83,11 +83,11 @@ export function normalizeEntryPoint(raw: string): string {
 }
 
 export function buildModelsUrls(baseUrl: string): string[] {
-	const urls = [`${baseUrl}/models`];
-	if (!VERSION_SUFFIX_RE.test(baseUrl)) {
-		urls.push(`${baseUrl}/v1/models`);
-	}
-	return [...new Set(urls)];
+	// Most OpenAI-compatible servers expose chat under /v1 even when they also
+	// serve the catalog at the root. Prefer /v1 so a successful probe does not
+	// save a base URL whose /chat/completions path is a web page.
+	if (VERSION_SUFFIX_RE.test(baseUrl)) return [`${baseUrl}/models`];
+	return [`${baseUrl}/v1/models`, `${baseUrl}/models`];
 }
 
 function modelIdFromItem(item: unknown): string | undefined {
@@ -186,6 +186,7 @@ export async function discoverModels(options: DiscoverModelsOptions): Promise<Di
 	const urls = buildModelsUrls(baseUrl);
 
 	let lastError: DiscoveryError | undefined;
+	let authError: DiscoveryError | undefined;
 
 	for (const modelsUrl of urls) {
 		options.signal?.throwIfAborted();
@@ -200,11 +201,13 @@ export async function discoverModels(options: DiscoverModelsOptions): Promise<Di
 		}
 
 		if (response.status === 401 || response.status === 403) {
-			throw new DiscoveryError(
+			authError = new DiscoveryError(
 				"auth",
 				`The endpoint rejected the API key (HTTP ${response.status}). Check the key for ${baseUrl}.`,
 				{ status: response.status },
 			);
+			lastError = authError;
+			continue;
 		}
 
 		if (!response.ok) {
@@ -240,6 +243,7 @@ export async function discoverModels(options: DiscoverModelsOptions): Promise<Di
 	}
 
 	throw (
+		authError ??
 		lastError ??
 		new DiscoveryError("network", `Could not find an OpenAI-compatible /models endpoint for ${baseUrl}.`)
 	);

@@ -21,7 +21,7 @@ export function normalizeProxy(raw: string | undefined): string | undefined {
 	try {
 		url = new URL(withScheme);
 	} catch {
-		throw new Error(`Invalid proxy URL: ${value}`);
+		throw new Error("Invalid proxy URL. Expected something like http://127.0.0.1:7890.");
 	}
 
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -30,11 +30,27 @@ export function normalizeProxy(raw: string | undefined): string | undefined {
 		);
 	}
 	if (!url.hostname) {
-		throw new Error(`Invalid proxy URL: ${value}`);
+		throw new Error("Invalid proxy URL: missing host.");
 	}
 
 	const normalized = url.toString();
 	return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+}
+
+/**
+ * Hides proxy credentials before displaying a proxy URL in the UI.
+ */
+export function maskProxyUrl(proxy: string | undefined): string | undefined {
+	if (!proxy) return proxy;
+	try {
+		const url = new URL(proxy);
+		if (!url.username && !url.password) return proxy;
+		const auth = url.username && url.password ? "***:***" : "***";
+		const path = url.pathname === "/" ? "" : url.pathname;
+		return `${url.protocol}//${auth}@${url.host}${path}${url.search}`;
+	} catch {
+		return "***";
+	}
 }
 
 /**

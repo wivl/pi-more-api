@@ -3,7 +3,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { connect as netConnect } from "node:net";
 import test from "node:test";
 import { discoverModels } from "../src/endpoint.ts";
-import { createProxyFetch, normalizeProxy } from "../src/proxy.ts";
+import { createProxyFetch, maskProxyUrl, normalizeProxy } from "../src/proxy.ts";
 import { startFakeOpenAI } from "./fixtures/fake-openai.ts";
 
 test("normalizeProxy accepts host:port and http(s) URLs", () => {
@@ -14,6 +14,17 @@ test("normalizeProxy accepts host:port and http(s) URLs", () => {
 	assert.equal(normalizeProxy(undefined), undefined);
 	assert.throws(() => normalizeProxy("socks5://127.0.0.1:1080"), /Unsupported proxy protocol/);
 	assert.throws(() => normalizeProxy("http://"), /Invalid proxy URL/);
+	assert.throws(
+		() => normalizeProxy("http://user:secret@"),
+		(error: unknown) => !String(error).includes("secret"),
+	);
+});
+
+test("maskProxyUrl hides proxy credentials", () => {
+	assert.equal(maskProxyUrl("http://127.0.0.1:7890"), "http://127.0.0.1:7890");
+	assert.equal(maskProxyUrl("http://user:password@127.0.0.1:7890"), "http://***:***@127.0.0.1:7890");
+	assert.equal(maskProxyUrl("https://user@proxy.example.com:8443"), "https://***@proxy.example.com:8443");
+	assert.equal(maskProxyUrl(undefined), undefined);
 });
 
 interface TestProxy {

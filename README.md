@@ -114,14 +114,17 @@ The entry point is normalized first:
 | `https://api.example.com/v1/` | `https://api.example.com/v1` |
 | `https://api.example.com/v1/chat/completions` | `https://api.example.com/v1` |
 
-Then these URLs are tried in order:
+If `{base}` already ends in a version such as `/v1`, only `{base}/models` is
+tried. Otherwise these URLs are tried in order:
 
-1. `{base}/models`
-2. `{base}/v1/models` when `{base}` does not already end in `/v1` or another version
+1. `{base}/v1/models`
+2. `{base}/models`
 
-The URL that succeeds determines the saved base URL. For example, entering
-`http://127.0.0.1:11434` and finding `/v1/models` saves
-`http://127.0.0.1:11434/v1`.
+The URL that succeeds determines the saved base URL. `/v1/models` is preferred
+because many gateways serve the model catalog at the root but handle chat at
+`/v1/chat/completions`. For example, entering `http://127.0.0.1:11434` and
+finding `/v1/models` saves `http://127.0.0.1:11434/v1`. A server that only has a
+root `/models` endpoint falls back to the root base URL.
 
 Accepted response shapes include `{ "data": [{ "id": "..." }] }`,
 `{ "models": [...] }`, and a plain array of strings or objects with
