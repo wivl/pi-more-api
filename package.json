@@ -1,6 +1,6 @@
 {
 	"name": "pi-more-api",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Pi extension that registers OpenAI- and Anthropic-compatible APIs through a login-style TUI, with automatic model discovery and per-provider HTTP proxies.",
 	"type": "module",
 	"keywords": [
