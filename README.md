@@ -23,7 +23,7 @@ pi install git:github.com/wivl/pi-more-api
 Pin a tag or commit for a reproducible install:
 
 ```bash
-pi install git:github.com/wivl/pi-more-api@v0.1.0
+pi install git:github.com/wivl/pi-more-api@v0.2.0
 ```
 
 The full URL form works too:
