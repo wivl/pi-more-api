@@ -65,6 +65,7 @@ export default function moreApiExtension(pi: ExtensionAPI): void {
 		try {
 			return await discoverModels({
 				entryPoint: input.entryPoint,
+				api: input.api,
 				apiKey: input.apiKey,
 				...(handle ? { fetchImpl: handle.fetch } : {}),
 				signal: input.signal,
@@ -123,7 +124,7 @@ export default function moreApiExtension(pi: ExtensionAPI): void {
 			{
 				blocked: {
 					kind: "auth",
-					message: initial ? "Editing API provider" : "Adding OpenAI-compatible API",
+					message: initial ? "Editing API provider" : "Adding API provider",
 				},
 			},
 		);
@@ -234,7 +235,7 @@ export default function moreApiExtension(pi: ExtensionAPI): void {
 	};
 
 	pi.registerCommand(PROVIDER_COMMAND, {
-		description: "Add an OpenAI-compatible API provider (use /more-api list to manage)",
+		description: "Add an OpenAI- or Anthropic-compatible API provider (use /more-api list to manage)",
 		handler: async (args, ctx) => {
 			if (ctx.mode !== "tui" || !ctx.hasUI) {
 				ctx.ui.notify(`/${PROVIDER_COMMAND} requires interactive mode.`, "error");

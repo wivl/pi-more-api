@@ -59,6 +59,7 @@ test("wizard collects a provider and saves it", async () => {
 
 		type(wizard, "Test API");
 		wizard.handleInput("\r");
+		wizard.handleInput("\r"); // keep OpenAI-compatible format
 
 		type(wizard, "https://api.example.com");
 		wizard.handleInput("\r");
@@ -93,6 +94,7 @@ test("wizard collects a provider and saves it", async () => {
 		assert.equal(result?.isNew, true);
 		assert.equal(result?.provider.id, "test-api-2");
 		assert.equal(result?.provider.name, "Test API");
+		assert.equal(result?.provider.api, "openai-completions");
 		assert.equal(result?.provider.baseUrl, "https://api.example.com/v1");
 		assert.deepEqual(result?.provider.models, ["model-a", "model-b"]);
 		assert.equal(result?.provider.contextWindow, 256_000);
@@ -126,6 +128,7 @@ test("wizard supports manual model ids after a discovery failure", async () => {
 	try {
 		type(wizard, "Manual API");
 		wizard.handleInput("\r");
+		wizard.handleInput("\r"); // keep OpenAI-compatible format
 		type(wizard, "http://127.0.0.1:9999");
 		wizard.handleInput("\r");
 		type(wizard, "local-key");
@@ -149,6 +152,64 @@ test("wizard supports manual model ids after a discovery failure", async () => {
 		assert.ok(result);
 		assert.equal(result?.provider.baseUrl, "http://127.0.0.1:9999");
 		assert.deepEqual(result?.provider.models, ["manual-model", "second-model"]);
+	} finally {
+		wizard.dispose();
+	}
+});
+
+test("wizard selects and saves Anthropic Messages format", async () => {
+	let result: WizardResult | undefined;
+	let seenApi: string | undefined;
+	const wizard = new MoreApiWizard({
+		tui,
+		theme,
+		keybindings,
+		done: (value) => {
+			result = value;
+		},
+		existingIds: [],
+		discover: async (input) => {
+			seenApi = input.api;
+			return {
+				baseUrl: "https://api.example.com",
+				modelsUrl: "https://api.example.com/v1/models",
+				modelIds: ["claude-test"],
+				usedFallback: false,
+			};
+		},
+		onSave: async () => {},
+	});
+
+	try {
+		type(wizard, "Claude API");
+		wizard.handleInput("\r");
+		wizard.handleInput(" "); // toggle to Anthropic Messages
+		assert.ok(wizard.render(80).some((line) => line.includes("Anthropic Messages")));
+		wizard.handleInput("\r");
+
+		type(wizard, "https://api.example.com/v1/messages");
+		wizard.handleInput("\r");
+		type(wizard, "sk-ant-test");
+		wizard.handleInput("\r");
+		wizard.handleInput("\r"); // start discovery
+		await flush();
+		await flush();
+
+		assert.equal(seenApi, "anthropic-messages");
+		wizard.handleInput("\r"); // models -> context
+		wizard.handleInput("\r"); // context -> max
+		wizard.handleInput("\r"); // max -> reasoning
+		wizard.handleInput("\r"); // reasoning -> review
+		assert.ok(wizard.render(80).some((line) => line.includes("Anthropic Messages")));
+
+		wizard.handleInput("\r"); // save
+		await flush();
+		await flush();
+
+		assert.ok(result);
+		assert.equal(result?.provider.api, "anthropic-messages");
+		assert.equal(result?.provider.baseUrl, "https://api.example.com");
+		assert.deepEqual(result?.provider.models, ["claude-test"]);
 	} finally {
 		wizard.dispose();
 	}

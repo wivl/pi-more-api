@@ -24,6 +24,7 @@ function provider(overrides: Partial<MoreApiProvider> = {}): MoreApiProvider {
 	return {
 		id: "my-api",
 		name: "My API",
+		api: "openai-completions",
 		baseUrl: "https://api.example.com/v1",
 		apiKey: "sk-test-key",
 		models: ["model-a", "model-b"],
@@ -101,9 +102,32 @@ test("loadConfig applies defaults to older entries", () => {
 		);
 		const loaded = loadConfig(dir);
 		assert.equal(loaded.warning, undefined);
+		assert.equal(loaded.config.providers[0]?.api, "openai-completions");
 		assert.equal(loaded.config.providers[0]?.contextWindow, DEFAULT_CONTEXT_WINDOW);
 		assert.equal(loaded.config.providers[0]?.maxTokens, DEFAULT_MAX_TOKENS);
 		assert.equal(loaded.config.providers[0]?.reasoning, false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("loadConfig preserves the Anthropic API format and aliases", () => {
+	const dir = tempDir();
+	try {
+		writeFileSync(
+			getConfigPath(dir),
+			JSON.stringify({
+				version: 1,
+				providers: [
+					provider({ id: "claude", name: "Claude", api: "anthropic-messages" }),
+					provider({ id: "legacy", name: "Legacy", api: "anthropic" as never }),
+				],
+			}),
+		);
+		const loaded = loadConfig(dir);
+		assert.equal(loaded.warning, undefined);
+		assert.equal(loaded.config.providers.find((entry) => entry.id === "claude")?.api, "anthropic-messages");
+		assert.equal(loaded.config.providers.find((entry) => entry.id === "legacy")?.api, "anthropic-messages");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

@@ -1,3 +1,5 @@
+import { DEFAULT_API_FORMAT, normalizeApiFormat, type MoreApiFormat } from "./types.ts";
+
 export type DiscoveryErrorKind = "invalid" | "auth" | "not-found" | "network" | "parse" | "empty";
 
 export class DiscoveryError extends Error {
@@ -15,6 +17,8 @@ export class DiscoveryError extends Error {
 export interface DiscoverModelsOptions {
 	entryPoint: string;
 	apiKey: string;
+	/** Wire format used by the provider. Defaults to OpenAI-compatible discovery. */
+	api?: MoreApiFormat;
 	/** Custom fetch, for example one that routes through the configured proxy. */
 	fetchImpl?: typeof globalThis.fetch;
 	/** Caller cancellation. */
@@ -49,7 +53,7 @@ function isLocalHost(host: string): boolean {
 
 /**
  * Normalizes a user-supplied entry point into an http(s) base URL:
- * adds a scheme when missing, drops trailing slashes and a /chat/completions suffix.
+ * adds a scheme when missing and drops trailing slashes and chat/messages suffixes.
  */
 export function normalizeEntryPoint(raw: string): string {
 	const value = raw.trim();
@@ -73,13 +77,24 @@ export function normalizeEntryPoint(raw: string): string {
 	if (!url.hostname) throw new DiscoveryError("invalid", `Invalid entry point: ${value}`);
 
 	let path = url.pathname.replace(/\/+$/, "");
-	path = path.replace(/\/chat\/completions$/i, "");
+	path = path.replace(/\/chat\/completions$/i, "").replace(/\/messages$/i, "");
 	url.pathname = path || "/";
 	url.search = "";
 	url.hash = "";
 
 	const normalized = url.toString();
 	return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+}
+
+/**
+ * Returns the base URL expected by the selected wire format.
+ * The Anthropic SDK appends `/v1/messages` to the configured base URL, so a
+ * trailing `/v1` has to be removed before saving or registering the provider.
+ */
+export function normalizeBaseUrlForApi(baseUrl: string, api: MoreApiFormat): string {
+	const value = baseUrl.trim().replace(/\/+$/, "");
+	if (api !== "anthropic-messages") return value;
+	return value.replace(/\/messages$/i, "").replace(/\/v1$/i, "");
 }
 
 export function buildModelsUrls(baseUrl: string): string[] {
@@ -131,8 +146,25 @@ function errorMessageFromBody(body: string): string {
 	return compact.length > 200 ? `${compact.slice(0, 200)}…` : compact;
 }
 
+function buildDiscoveryHeaders(api: MoreApiFormat, apiKey: string): Record<string, string> {
+	if (api === "anthropic-messages") {
+		return {
+			Accept: "application/json",
+			"anthropic-version": "2023-06-01",
+			"x-api-key": apiKey,
+			// Some Anthropic-compatible gateways only accept bearer auth.
+			Authorization: `Bearer ${apiKey}`,
+		};
+	}
+	return {
+		Accept: "application/json",
+		Authorization: `Bearer ${apiKey}`,
+	};
+}
+
 async function fetchModelsUrl(
 	url: string,
+	api: MoreApiFormat,
 	apiKey: string,
 	fetchImpl: typeof globalThis.fetch,
 	signal: AbortSignal | undefined,
@@ -153,10 +185,7 @@ async function fetchModelsUrl(
 	try {
 		const response = await fetchImpl(url, {
 			method: "GET",
-			headers: {
-				Accept: "application/json",
-				Authorization: `Bearer ${apiKey}`,
-			},
+			headers: buildDiscoveryHeaders(api, apiKey),
 			signal: combinedSignal,
 		});
 		const body = await response.text();
@@ -176,10 +205,11 @@ async function fetchModelsUrl(
 }
 
 /**
- * Queries an OpenAI-compatible /models endpoint and returns the model ids.
- * Tries `{base}/models` first and `{base}/v1/models` when the base has no version suffix.
+ * Queries an OpenAI- or Anthropic-compatible /models endpoint and returns the model ids.
+ * Tries `{base}/v1/models` first and `{base}/models` when the base has no version suffix.
  */
 export async function discoverModels(options: DiscoverModelsOptions): Promise<DiscoverModelsResult> {
+	const api = options.api ? normalizeApiFormat(options.api) : DEFAULT_API_FORMAT;
 	const baseUrl = normalizeEntryPoint(options.entryPoint);
 	const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -193,7 +223,7 @@ export async function discoverModels(options: DiscoverModelsOptions): Promise<Di
 
 		let response: Awaited<ReturnType<typeof fetchModelsUrl>>;
 		try {
-			response = await fetchModelsUrl(modelsUrl, options.apiKey, fetchImpl, options.signal, timeoutMs);
+			response = await fetchModelsUrl(modelsUrl, api, options.apiKey, fetchImpl, options.signal, timeoutMs);
 		} catch (error) {
 			if (options.signal?.aborted) throw error;
 			lastError = error instanceof DiscoveryError ? error : new DiscoveryError("network", String(error));
@@ -233,7 +263,7 @@ export async function discoverModels(options: DiscoverModelsOptions): Promise<Di
 			continue;
 		}
 
-		const resolvedBaseUrl = modelsUrl.slice(0, -"/models".length);
+		const resolvedBaseUrl = normalizeBaseUrlForApi(modelsUrl.slice(0, -"/models".length), api);
 		return {
 			baseUrl: resolvedBaseUrl,
 			modelsUrl,
@@ -245,6 +275,6 @@ export async function discoverModels(options: DiscoverModelsOptions): Promise<Di
 	throw (
 		authError ??
 		lastError ??
-		new DiscoveryError("network", `Could not find an OpenAI-compatible /models endpoint for ${baseUrl}.`)
+		new DiscoveryError("network", `Could not find a /models endpoint for ${baseUrl}.`)
 	);
 }

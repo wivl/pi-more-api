@@ -9,11 +9,18 @@ import {
 	type TUI,
 } from "@earendil-works/pi-tui";
 import { maskApiKey, slugify, uniqueProviderId, validateProvider } from "../config.ts";
-import { normalizeEntryPoint, type DiscoverModelsResult } from "../endpoint.ts";
+import {
+	normalizeBaseUrlForApi,
+	normalizeEntryPoint,
+	type DiscoverModelsResult,
+} from "../endpoint.ts";
 import { maskProxyUrl, normalizeProxy } from "../proxy.ts";
 import {
 	DEFAULT_CONTEXT_WINDOW,
 	DEFAULT_MAX_TOKENS,
+	apiFormatLabel,
+	normalizeApiFormat,
+	type MoreApiFormat,
 	type MoreApiProvider,
 } from "../types.ts";
 import { ModelPicker, type PickerTheme } from "./model-picker.ts";
@@ -21,6 +28,7 @@ import { SecretInput } from "./secret-input.ts";
 
 type Step =
 	| "name"
+	| "apiFormat"
 	| "endpoint"
 	| "apiKey"
 	| "proxy"
@@ -36,24 +44,26 @@ type Step =
 
 const STEP_NUMBER: Record<Step, number> = {
 	name: 1,
-	endpoint: 2,
-	apiKey: 3,
-	proxy: 4,
-	fetching: 5,
-	fetchError: 5,
-	models: 5,
-	manualModels: 5,
-	contextWindow: 6,
-	maxTokens: 7,
-	reasoning: 8,
-	review: 9,
-	saving: 9,
+	apiFormat: 2,
+	endpoint: 3,
+	apiKey: 4,
+	proxy: 5,
+	fetching: 6,
+	fetchError: 6,
+	models: 6,
+	manualModels: 6,
+	contextWindow: 7,
+	maxTokens: 8,
+	reasoning: 9,
+	review: 10,
+	saving: 10,
 };
 
-const TOTAL_STEPS = 9;
+const TOTAL_STEPS = 10;
 
 export interface WizardDiscoveryInput {
 	entryPoint: string;
+	api: MoreApiFormat;
 	apiKey: string;
 	proxy?: string;
 	signal: AbortSignal;
@@ -93,6 +103,7 @@ export class MoreApiWizard {
 	private step: Step = "name";
 	private error: string | undefined;
 	private providerId = "";
+	private api: MoreApiFormat = "openai-completions";
 	private entryPoint = "";
 	private resolvedBaseUrl: string | undefined;
 	private proxy: string | undefined;
@@ -139,6 +150,7 @@ export class MoreApiWizard {
 
 		const initial = this.initial;
 		this.providerId = initial?.id ?? "";
+		this.api = normalizeApiFormat(initial?.api);
 		this.entryPoint = initial?.baseUrl ?? "";
 		this.proxy = initial?.proxy;
 		this.contextWindow = initial?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
@@ -149,7 +161,7 @@ export class MoreApiWizard {
 
 		this.nameInput = new Input({
 			prompt: "> ",
-			placeholder: "My OpenAI API",
+			placeholder: "My API",
 			placeholderStyle,
 		});
 		this.nameInput.setValue(initial?.name ?? "");
@@ -203,7 +215,7 @@ export class MoreApiWizard {
 		this.nameInput.onEscape = () => this.cancel();
 
 		this.endpointInput.onSubmit = () => this.submitEndpoint();
-		this.endpointInput.onEscape = () => this.setStep("name");
+		this.endpointInput.onEscape = () => this.setStep("apiFormat");
 
 		this.apiKeyInput.onSubmit = () => this.submitApiKey();
 		this.apiKeyInput.onEscape = () => this.setStep("endpoint");
@@ -313,7 +325,7 @@ export class MoreApiWizard {
 			this.providerId = uniqueProviderId(slugify(name), this.existingIds);
 		}
 		this.error = undefined;
-		this.setStep("endpoint");
+		this.setStep("apiFormat");
 	}
 
 	private submitEndpoint(): void {
@@ -369,6 +381,7 @@ export class MoreApiWizard {
 
 		void this.discover({
 			entryPoint: this.entryPoint,
+			api: this.api,
 			apiKey: this.effectiveApiKey(),
 			...(this.proxy ? { proxy: this.proxy } : {}),
 			signal: controller.signal,
@@ -425,7 +438,7 @@ export class MoreApiWizard {
 			return;
 		}
 
-		this.resolvedBaseUrl = this.entryPoint;
+		this.resolvedBaseUrl = normalizeBaseUrlForApi(this.entryPoint, this.api);
 		this.models = ids;
 		this.selected = new Set(ids);
 		this.modelsSource = "manual";
@@ -464,7 +477,7 @@ export class MoreApiWizard {
 
 	private keepExistingModels(): void {
 		if (!this.initial) return;
-		this.resolvedBaseUrl = this.entryPoint;
+		this.resolvedBaseUrl = normalizeBaseUrlForApi(this.entryPoint, this.api);
 		this.models = [...this.initial.models];
 		this.selected = new Set(this.initial.models);
 		this.modelsSource = "manual";
@@ -476,7 +489,8 @@ export class MoreApiWizard {
 		return {
 			id: this.providerId,
 			name: this.nameInput.getValue().trim(),
-			baseUrl: this.resolvedBaseUrl ?? this.entryPoint,
+			api: this.api,
+			baseUrl: this.resolvedBaseUrl ?? normalizeBaseUrlForApi(this.entryPoint, this.api),
 			apiKey: this.effectiveApiKey(),
 			...(this.proxy ? { proxy: this.proxy } : {}),
 			models: this.selectedModelIds(),
@@ -523,6 +537,25 @@ export class MoreApiWizard {
 		}
 
 		switch (this.step) {
+			case "apiFormat": {
+				if (this.isCancel(data)) {
+					this.setStep("name");
+				} else if (this.isConfirm(data)) {
+					this.error = undefined;
+					this.setStep("endpoint");
+				} else if (
+					matchesKey(data, Key.space) ||
+					matchesKey(data, Key.left) ||
+					matchesKey(data, Key.right) ||
+					data === "1" ||
+					data === "2"
+				) {
+					if (data === "1") this.api = "openai-completions";
+					else if (data === "2") this.api = "anthropic-messages";
+					else this.api = this.api === "anthropic-messages" ? "openai-completions" : "anthropic-messages";
+				}
+				break;
+			}
 			case "name":
 			case "endpoint":
 			case "apiKey":
@@ -636,16 +669,19 @@ export class MoreApiWizard {
 		if (stepNumber > 1 && this.nameInput.getValue().trim()) {
 			add("Name", this.nameInput.getValue().trim());
 		}
-		if (stepNumber > 2 && this.entryPoint) {
+		if (stepNumber > 2) {
+			add("Format", apiFormatLabel(this.api));
+		}
+		if (stepNumber > 3 && this.entryPoint) {
 			add("Endpoint", this.entryPoint);
 		}
-		if (stepNumber > 3 && this.effectiveApiKey()) {
+		if (stepNumber > 4 && this.effectiveApiKey()) {
 			add("API key", maskApiKey(this.effectiveApiKey()));
 		}
-		if (stepNumber > 4) {
+		if (stepNumber > 5) {
 			add("Proxy", maskProxyUrl(this.proxy) ?? "direct");
 		}
-		if (stepNumber > 5 && this.models.length > 0) {
+		if (stepNumber > 6 && this.models.length > 0) {
 			add("Models", `${this.selectedModelIds().length}/${this.models.length} selected`);
 		}
 	}
@@ -659,6 +695,7 @@ export class MoreApiWizard {
 
 		add("Provider id", provider.id);
 		add("Name", provider.name);
+		add("API format", apiFormatLabel(provider.api));
 		add("Base URL", provider.baseUrl);
 		add("Proxy", maskProxyUrl(provider.proxy) ?? "direct");
 		add("API key", maskApiKey(provider.apiKey));
@@ -678,7 +715,7 @@ export class MoreApiWizard {
 
 		const title = this.initial
 			? `Edit ${this.initial.name}`
-			: "Add OpenAI-compatible API";
+			: "Add API provider";
 		const counter = `(${STEP_NUMBER[this.step]}/${TOTAL_STEPS})`;
 		this.pushLine(
 			lines,
@@ -696,6 +733,25 @@ export class MoreApiWizard {
 			case "name": {
 				this.pushLine(lines, this.theme.fg("text", "Name"), width);
 				lines.push(...this.nameInput.render(width));
+				break;
+			}
+			case "apiFormat": {
+				this.pushLine(lines, this.theme.fg("text", "API format"), width);
+				const formats: Array<[MoreApiFormat, string]> = [
+					["openai-completions", "OpenAI-compatible (openai-completions)"],
+					["anthropic-messages", "Anthropic Messages (anthropic-messages)"],
+				];
+				for (const [value, label] of formats) {
+					const selected = this.api === value;
+					const marker = selected ? "> [x]" : "  [ ]";
+					this.pushLine(
+						lines,
+						selected
+							? this.theme.fg("accent", `${marker} ${label}`)
+							: this.theme.fg("dim", `${marker} ${label}`),
+						width,
+					);
+				}
 				break;
 			}
 			case "endpoint": {
@@ -782,6 +838,8 @@ export class MoreApiWizard {
 		switch (this.step) {
 			case "name":
 				return "enter next · esc cancel";
+			case "apiFormat":
+				return "space/←/→ toggle · enter next · esc back";
 			case "endpoint":
 				return "enter fetch models next · esc back";
 			case "apiKey":

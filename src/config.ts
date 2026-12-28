@@ -5,6 +5,7 @@ import { normalizeProxy } from "./proxy.ts";
 import {
 	DEFAULT_CONTEXT_WINDOW,
 	DEFAULT_MAX_TOKENS,
+	normalizeApiFormat,
 	type MoreApiConfig,
 	type MoreApiProvider,
 } from "./types.ts";
@@ -57,6 +58,7 @@ function normalizeLoadedProvider(value: unknown): MoreApiProvider | undefined {
 	return {
 		id,
 		name,
+		api: normalizeApiFormat(value.api),
 		baseUrl,
 		apiKey,
 		...(proxy ? { proxy } : {}),

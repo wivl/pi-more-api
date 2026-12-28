@@ -1,8 +1,8 @@
 # pi-more-api
 
-A Pi extension that registers OpenAI-compatible APIs through a `/login`-style TUI.
+A Pi extension that registers OpenAI-compatible and Anthropic-compatible APIs through a `/login`-style TUI.
 
-- Add a provider with a name, entry point, API key, and optional HTTP proxy.
+- Add a provider with an API format (`openai-completions` or `anthropic-messages`), entry point, API key, and optional HTTP proxy.
 - Discover model ids automatically from `GET {entryPoint}/models`.
 - Pick one or more models from a searchable multi-select list (all selected by default).
 - Register the provider immediately; it is restored on every Pi start.
@@ -61,7 +61,7 @@ Opens the add-provider wizard:
 
 ```text
 ──────────────────────────────────────────────
- Add OpenAI-compatible API (1/9)
+ Add API provider (1/10)
 
  Name
  > My API
@@ -73,14 +73,15 @@ Opens the add-provider wizard:
 Flow:
 
 1. Name (the provider id is derived automatically, for example `my-api`)
-2. Entry point, such as `https://api.example.com` or `http://127.0.0.1:11434`
-3. API key (masked; press `Ctrl+R` to show or hide it)
-4. Optional HTTP proxy, such as `127.0.0.1:7890`
-5. Automatic model discovery and multi-select
-6. Context window (default `256000`)
-7. Max output tokens (default `16384`)
-8. Reasoning support (default `no`)
-9. Review and save
+2. API format: `openai-completions` (default) or `anthropic-messages`
+3. Entry point, such as `https://api.example.com` or `http://127.0.0.1:11434`
+4. API key (masked; press `Ctrl+R` to show or hide it)
+5. Optional HTTP proxy, such as `127.0.0.1:7890`
+6. Automatic model discovery and multi-select
+7. Context window (default `256000`)
+8. Max output tokens (default `16384`)
+9. Reasoning support (default `no`)
+10. Review and save
 
 Model picker keys:
 
@@ -113,6 +114,7 @@ The entry point is normalized first:
 | `127.0.0.1:11434` | `http://127.0.0.1:11434` |
 | `https://api.example.com/v1/` | `https://api.example.com/v1` |
 | `https://api.example.com/v1/chat/completions` | `https://api.example.com/v1` |
+| `https://api.example.com/v1/messages` | `https://api.example.com/v1` |
 
 If `{base}` already ends in a version such as `/v1`, only `{base}/models` is
 tried. Otherwise these URLs are tried in order:
@@ -126,9 +128,16 @@ because many gateways serve the model catalog at the root but handle chat at
 finding `/v1/models` saves `http://127.0.0.1:11434/v1`. A server that only has a
 root `/models` endpoint falls back to the root base URL.
 
-Accepted response shapes include `{ "data": [{ "id": "..." }] }`,
-`{ "models": [...] }`, and a plain array of strings or objects with
-`id` / `name` / `model`.
+For the Anthropic Messages format, requests use `x-api-key`,
+`anthropic-version: 2023-06-01`, and an `Authorization: Bearer` header for
+gateways that require bearer auth. Because the Anthropic SDK appends
+`/v1/messages` to the configured base URL, a trailing `/v1` is removed when
+saving: discovering `https://api.example.com/v1/models` saves
+`https://api.example.com`.
+
+Accepted response shapes include `{ "data": [{ "id": "..." }] }` (used by
+both OpenAI and Anthropic), `{ "models": [...] }`, and a plain array of strings
+or objects with `id` / `name` / `model`.
 
 ## Proxy behavior
 
@@ -170,6 +179,7 @@ Pi's `--agent-dir` option.
     {
       "id": "my-api",
       "name": "My API",
+      "api": "openai-completions",
       "baseUrl": "https://api.example.com/v1",
       "apiKey": "sk-...",
       "proxy": "http://127.0.0.1:7890",
@@ -186,6 +196,10 @@ Pi's `--agent-dir` option.
 
 Notes:
 
+- `api` is either `openai-completions` or `anthropic-messages`. Older entries
+  without `api` default to `openai-completions`.
+- For `anthropic-messages`, `baseUrl` should not end in `/v1`; the Anthropic SDK
+  appends `/v1/messages`.
 - The file is written atomically and receives mode `0600` where the platform
   supports POSIX modes.
 - API keys are stored only in this file, never in Pi's `auth.json`.
@@ -213,8 +227,9 @@ Then add `http://127.0.0.1:<port>/v1` in `/more-api`.
 
 ## Limitations
 
-- Only the `openai-completions` wire format is registered.
-- Model discovery assumes an OpenAI-compatible `GET /models` endpoint.
+- Supported wire formats are `openai-completions` and `anthropic-messages`.
+- Model discovery assumes a `GET /models` endpoint (OpenAI-compatible or
+  Anthropic-compatible).
 - A provider shares one context window and one output limit across all of its
   selected models.
 - Azure-specific API-key headers and non-chat models are not handled specially;

@@ -11,6 +11,7 @@ import type { MoreApiProvider } from "../src/types.ts";
 const provider: MoreApiProvider = {
 	id: "my-api",
 	name: "My API",
+	api: "openai-completions",
 	baseUrl: "https://api.example.com/v1",
 	apiKey: "sk-$test",
 	models: ["model-a", "model-b"],
@@ -39,10 +40,25 @@ test("buildProviderConfig maps provider metadata", () => {
 	assert.equal(firstModel?.maxTokens, 16_384);
 });
 
+test("buildProviderConfig registers Anthropic Messages providers", () => {
+	const config = buildProviderConfig({
+		...provider,
+		api: "anthropic-messages",
+		baseUrl: "https://api.example.com",
+	});
+	assert.equal(config.api, "anthropic-messages");
+	assert.equal(config.baseUrl, "https://api.example.com");
+	assert.equal(config.apiKey, "sk-$$test");
+});
+
 test("buildProviderConfig adds a proxy-aware streamSimple", () => {
 	const proxyFetch = (async () => new Response("{}")) as typeof globalThis.fetch;
 	const config = buildProviderConfig(provider, proxyFetch);
 	assert.equal(typeof config.streamSimple, "function");
+
+	const anthropicConfig = buildProviderConfig({ ...provider, api: "anthropic-messages" }, proxyFetch);
+	assert.equal(anthropicConfig.api, "anthropic-messages");
+	assert.equal(typeof anthropicConfig.streamSimple, "function");
 });
 
 test("registerMoreApiProvider unregisters before registering", async () => {

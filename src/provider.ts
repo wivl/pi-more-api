@@ -4,13 +4,14 @@ import type {
 	ProviderModelConfig,
 } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
+import { anthropicMessagesApi, openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import { escapeConfigValue } from "./config.ts";
 import { createProxyFetch, normalizeProxy } from "./proxy.ts";
-import type { MoreApiProvider } from "./types.ts";
+import { DEFAULT_API_FORMAT, type MoreApiProvider } from "./types.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const openAICompletions = openAICompletionsApi();
+const anthropicMessages = anthropicMessagesApi();
 
 interface ActiveRegistration {
 	close?: () => Promise<void>;
@@ -32,20 +33,28 @@ export function buildProviderConfig(
 		maxTokens: provider.maxTokens,
 	}));
 
+	const api = provider.api ?? DEFAULT_API_FORMAT;
 	const config: ProviderConfig = {
 		name: provider.name,
 		baseUrl: provider.baseUrl,
 		apiKey: escapeConfigValue(provider.apiKey),
-		api: "openai-completions",
+		api,
 		models,
 	};
 
 	if (proxyFetch) {
-		config.streamSimple = (model, context, options) =>
-			openAICompletions.streamSimple(model as Model<"openai-completions">, context, {
-				...options,
-				fetch: proxyFetch,
-			});
+		config.streamSimple =
+			api === "anthropic-messages"
+				? (model, context, options) =>
+						anthropicMessages.streamSimple(model as Model<"anthropic-messages">, context, {
+							...options,
+							fetch: proxyFetch,
+						})
+				: (model, context, options) =>
+						openAICompletions.streamSimple(model as Model<"openai-completions">, context, {
+							...options,
+							fetch: proxyFetch,
+						});
 	}
 
 	return config;

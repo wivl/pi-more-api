@@ -4,6 +4,7 @@ import {
 	DiscoveryError,
 	buildModelsUrls,
 	discoverModels,
+	normalizeBaseUrlForApi,
 	normalizeEntryPoint,
 	parseModelIds,
 } from "../src/endpoint.ts";
@@ -16,6 +17,10 @@ test("normalizeEntryPoint adds schemes and strips API suffixes", () => {
 	assert.equal(normalizeEntryPoint("https://api.example.com/v1/"), "https://api.example.com/v1");
 	assert.equal(
 		normalizeEntryPoint("https://api.example.com/v1/chat/completions"),
+		"https://api.example.com/v1",
+	);
+	assert.equal(
+		normalizeEntryPoint("https://api.example.com/v1/messages"),
 		"https://api.example.com/v1",
 	);
 	assert.throws(() => normalizeEntryPoint("ftp://example.com"), /must use http/);
@@ -61,6 +66,39 @@ test("discoverModels falls back to a root /models endpoint", async () => {
 		assert.equal(result.modelsUrl, `${server.url}/models`);
 		assert.equal(result.usedFallback, true);
 		assert.deepEqual(result.modelIds, ["root-model"]);
+	} finally {
+		await server.close();
+	}
+});
+
+test("normalizeBaseUrlForApi strips the Anthropic version suffix", () => {
+	assert.equal(
+		normalizeBaseUrlForApi("https://api.example.com/v1", "anthropic-messages"),
+		"https://api.example.com",
+	);
+	assert.equal(
+		normalizeBaseUrlForApi("https://api.example.com/anthropic/v1", "anthropic-messages"),
+		"https://api.example.com/anthropic",
+	);
+	assert.equal(
+		normalizeBaseUrlForApi("https://api.example.com/v1", "openai-completions"),
+		"https://api.example.com/v1",
+	);
+});
+
+test("discoverModels uses Anthropic headers and returns an SDK-compatible base URL", async () => {
+	const server = await startFakeOpenAI({ models: ["claude-test"], modelsPath: "/v1/models" });
+	try {
+		const result = await discoverModels({
+			entryPoint: `${server.url}/v1/messages`,
+			api: "anthropic-messages",
+			apiKey: "sk-ant-test",
+		});
+		assert.equal(result.baseUrl, server.url);
+		assert.equal(result.modelsUrl, `${server.url}/v1/models`);
+		assert.deepEqual(result.modelIds, ["claude-test"]);
+		assert.equal(server.requests[0]?.xApiKey, "sk-ant-test");
+		assert.equal(server.requests[0]?.anthropicVersion, "2023-06-01");
 	} finally {
 		await server.close();
 	}

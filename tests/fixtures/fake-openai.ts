@@ -15,6 +15,8 @@ export interface RecordedRequest {
 	method: string | undefined;
 	url: string | undefined;
 	authorization: string | undefined;
+	xApiKey: string | undefined;
+	anthropicVersion: string | undefined;
 }
 
 export interface FakeOpenAIServer {
@@ -42,10 +44,14 @@ export async function startFakeOpenAI(options: FakeOpenAIOptions = {}): Promise<
 	const requests: RecordedRequest[] = [];
 
 	const server = createServer((request, response) => {
+		const xApiKey = request.headers["x-api-key"];
+		const anthropicVersion = request.headers["anthropic-version"];
 		requests.push({
 			method: request.method,
 			url: request.url,
 			authorization: request.headers.authorization,
+			xApiKey: Array.isArray(xApiKey) ? xApiKey.join(",") : xApiKey,
+			anthropicVersion: Array.isArray(anthropicVersion) ? anthropicVersion.join(",") : anthropicVersion,
 		});
 
 		const handle = async () => {
