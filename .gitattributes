@@ -1,0 +1,11 @@
+# Normalize all text files to LF in the repository and in checkouts,
+# regardless of core.autocrlf.
+* text=auto eol=lf
+
+# Binary assets stay untouched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
